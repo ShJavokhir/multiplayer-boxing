@@ -44,6 +44,10 @@ export function useAudio() {
 
     try {
       const ctx = new AudioContext();
+      // Resume context to handle browser autoplay restrictions
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
       audioCtxRef.current = ctx;
 
       // Load music tracks (gracefully handle missing files)

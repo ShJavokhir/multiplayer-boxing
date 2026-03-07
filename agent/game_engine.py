@@ -197,6 +197,13 @@ class FightEngine:
             return None
 
         self._last_resolution_time = now
+
+        # Handle clash (both punching) as a single event to avoid double-counting damage
+        if p1.current_action == Action.PUNCH and p2.current_action == Action.PUNCH:
+            event = self._resolve_clash(p1, p2, now)
+            self._check_win_conditions()
+            return event
+
         events = []
 
         # Resolve P1 attacking P2
@@ -216,6 +223,27 @@ class FightEngine:
 
         # Return the most impactful event
         return events[0] if events else None
+
+    def _resolve_clash(self, p1: PlayerState, p2: PlayerState, now: float) -> DamageEvent:
+        """Resolve a clash where both players punch simultaneously."""
+        t = round(now - self.state.start_time, 2)
+        damage = self.state.CLASH_DAMAGE
+        p1.hp = max(0, p1.hp - damage)
+        p2.hp = max(0, p2.hp - damage)
+        p1.combo_count = 0
+        p2.combo_count = 0
+        entry = ActionLogEntry(t=t, player=f"{p1.name} vs {p2.name}", action="PUNCH", result="clash", damage=damage)
+        self.state.action_log.append(entry)
+        return DamageEvent(
+            event_type=EventType.CLASH,
+            attacker=p1.name,
+            defender=p2.name,
+            damage_dealt=damage,
+            is_combo=False,
+            combo_count=0,
+            is_ko=p1.hp <= 0 or p2.hp <= 0,
+            timestamp=t,
+        )
 
     def _resolve_attack(self, attacker: PlayerState, defender: PlayerState, now: float) -> Optional[DamageEvent]:
         """Resolve a single attack."""
@@ -251,24 +279,7 @@ class FightEngine:
                 timestamp=t,
             )
 
-        if defender.current_action == Action.PUNCH:
-            # Clash - both take damage
-            damage = self.state.CLASH_DAMAGE
-            attacker.hp = max(0, attacker.hp - damage)
-            defender.hp = max(0, defender.hp - damage)
-            attacker.combo_count = 0
-            entry = ActionLogEntry(t=t, player=attacker.name, action="PUNCH", result="clash", damage=damage)
-            self.state.action_log.append(entry)
-            return DamageEvent(
-                event_type=EventType.CLASH,
-                attacker=attacker.name,
-                defender=defender.name,
-                damage_dealt=damage,
-                is_combo=False,
-                combo_count=0,
-                is_ko=attacker.hp <= 0 or defender.hp <= 0,
-                timestamp=t,
-            )
+        # Note: PUNCH vs PUNCH (clash) is handled in _resolve_clash, not here
 
         # Hit - defender is IDLE
         attacker.combo_count += 1

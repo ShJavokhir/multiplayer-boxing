@@ -4,6 +4,7 @@ Sends the fight action log to Gemini for analysis and commentary.
 Returns structured JSON with headline, play-by-play, analysis, and tips.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -54,15 +55,19 @@ async def generate_commentary(
             "action_log": action_log[-50:],  # Limit to last 50 events to stay within context
         }, indent=2)
 
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=[
-                {
-                    "role": "user",
-                    "parts": [{"text": f"{SYSTEM_PROMPT}\n\nMatch data:\n{user_message}\n\nRespond with JSON only, no markdown, no backticks. Schema: {{\"headline\": string, \"play_by_play\": string, \"player1_analysis\": string, \"player2_analysis\": string, \"player1_tip\": string, \"player2_tip\": string, \"mvp_moment\": string, \"trash_talk\": string}}"}],
-                }
-            ],
-        )
+        # Run synchronous Gemini SDK call in a thread to avoid blocking asyncio
+        def _call_gemini():
+            return client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=[
+                    {
+                        "role": "user",
+                        "parts": [{"text": f"{SYSTEM_PROMPT}\n\nMatch data:\n{user_message}\n\nRespond with JSON only, no markdown, no backticks. Schema: {{\"headline\": string, \"play_by_play\": string, \"player1_analysis\": string, \"player2_analysis\": string, \"player1_tip\": string, \"player2_tip\": string, \"mvp_moment\": string, \"trash_talk\": string}}"}],
+                    }
+                ],
+            )
+
+        response = await asyncio.to_thread(_call_gemini)
 
         # Parse the response
         text = response.text.strip()
