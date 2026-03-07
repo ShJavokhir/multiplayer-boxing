@@ -1,0 +1,8 @@
+{
+  "name": "SHADOWSTRIKE",
+  "description": "AI-powered real-time fighting over webcam. Your body is the controller.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}

@@ -1,0 +1,14 @@
+node_modules/
+.next/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+!agent/.env.example
+rooms.db
+rooms.db-wal
+rooms.db-shm
+agent/__pycache__/
+agent/.venv/
+agent/*.pyc
