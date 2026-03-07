@@ -12,3 +12,4 @@ rooms.db-shm
 agent/__pycache__/
 agent/.venv/
 agent/*.pyc
+tsconfig.tsbuildinfo

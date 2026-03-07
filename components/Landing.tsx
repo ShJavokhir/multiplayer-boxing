@@ -5,11 +5,9 @@ import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
 import { Crosshair, Zap, Activity, User, Hash, Loader2 } from 'lucide-react';
 
-interface LandingProps {}
-
 type Mode = 'create' | 'join';
 
-export default function Landing({}: LandingProps) {
+export default function Landing() {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>('create');
   const [fighterName, setFighterName] = useState('');

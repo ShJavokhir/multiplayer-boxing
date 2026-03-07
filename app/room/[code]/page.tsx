@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
 import FightScreen from '@/components/FightScreen';
@@ -22,6 +22,19 @@ interface RoomData {
 }
 
 export default function RoomPage() {
+  return (
+    <Suspense fallback={
+      <main className="min-h-screen bg-black text-white flex items-center justify-center">
+        <div className="scanline" />
+        <p className="text-gray-400 font-mono uppercase tracking-widest">Loading...</p>
+      </main>
+    }>
+      <RoomPageContent />
+    </Suspense>
+  );
+}
+
+function RoomPageContent() {
   const params = useParams();
   const searchParams = useSearchParams();
 
@@ -57,6 +70,13 @@ export default function RoomPage() {
       setError('Failed to connect to server');
     }
   }, [code]);
+
+  // Validate connection parameters on mount
+  useEffect(() => {
+    if (!token || !livekitUrl) {
+      setError('Missing connection parameters. Please create or join a room from the home page.');
+    }
+  }, [token, livekitUrl]);
 
   // Initial fetch
   useEffect(() => {
@@ -195,6 +215,17 @@ export default function RoomPage() {
 
       {/* Background grid */}
       <div className="absolute inset-0 bg-[linear-gradient(rgba(0,240,255,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(0,240,255,0.05)_1px,transparent_1px)] bg-[size:40px_40px] [transform:perspective(500px)_rotateX(60deg)] origin-bottom opacity-50" />
+
+      <div className="absolute top-4 left-4 z-20">
+        <motion.button
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
+          onClick={handleLeave}
+          className="hud-panel px-4 py-2 rounded-lg text-gray-400 hover:text-white font-mono text-sm uppercase tracking-wider transition-colors"
+        >
+          &larr; Leave Room
+        </motion.button>
+      </div>
 
       <div className="min-h-screen flex flex-col items-center justify-center p-4 relative z-10">
         <AnimatePresence mode="wait">
