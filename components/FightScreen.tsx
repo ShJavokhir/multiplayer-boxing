@@ -6,6 +6,8 @@ import { LiveKitRoom } from '@livekit/components-react';
 import '@livekit/components-styles';
 import HUD from './HUD';
 import FightArena from './video/FightArena';
+import DamageNumbers from './fight/DamageNumbers';
+import LowHPWarning from './fight/LowHPWarning';
 import { useGameData, GameState } from '@/hooks/use-game-data';
 
 interface FightScreenProps {
@@ -67,6 +69,7 @@ function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave
   const [matchOver, setMatchOver] = useState(false);
   const [winner, setWinner] = useState<string | null>(null);
   const [agentConnected, setAgentConnected] = useState(false);
+  const [lastDamageEvent, setLastDamageEvent] = useState<Record<string, unknown> | null>(null);
   const prevHpRef = useRef({ p1: 100, p2: 100 });
 
   // Update state from agent game data
@@ -113,11 +116,19 @@ function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave
     }
   }, [gameState]);
 
-  // Handle FIGHT_END event
+  // Handle FIGHT_END event and damage events
   useEffect(() => {
-    if (lastEvent?.type === 'FIGHT_END') {
+    if (!lastEvent) return;
+    if (lastEvent.type === 'FIGHT_END') {
       setMatchOver(true);
       setWinner((lastEvent as Record<string, unknown>).winner as string || null);
+    }
+    // Pass through damage events from GAME_STATE
+    if (lastEvent.type === 'GAME_STATE') {
+      const gs = lastEvent as Record<string, unknown>;
+      if (gs.lastEvent) {
+        setLastDamageEvent(gs.lastEvent as Record<string, unknown>);
+      }
     }
   }, [lastEvent]);
 
@@ -208,6 +219,17 @@ function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave
         player2={player2}
         timeLeft={timeLeft}
       />
+
+      {/* Damage Numbers */}
+      <DamageNumbers
+        lastEvent={lastDamageEvent}
+        player1Name={player1.name}
+        player2Name={player2.name}
+      />
+
+      {/* Low HP Warnings */}
+      <LowHPWarning side="left" active={player1.hp <= 25 && player1.hp > 0} />
+      <LowHPWarning side="right" active={player2.hp <= 25 && player2.hp > 0} />
 
       {/* Match Over Overlay */}
       <AnimatePresence>
