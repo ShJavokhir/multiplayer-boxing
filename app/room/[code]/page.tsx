@@ -155,7 +155,13 @@ export default function RoomPage() {
 
   // Fight state
   if (roomState === 'fight') {
-    return <FightScreen playerName={playerName || room.player1_name} onLeave={handleLeave} />;
+    return <FightScreen
+      playerName={playerName || room.player1_name}
+      onLeave={handleLeave}
+      token={token}
+      livekitUrl={livekitUrl}
+      roomCode={code}
+    />;
   }
 
   const bothPlayersJoined = !!room.player2_name;

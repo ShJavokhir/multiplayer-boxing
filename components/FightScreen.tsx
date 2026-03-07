@@ -2,12 +2,18 @@
 
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { LiveKitRoom } from '@livekit/components-react';
+import '@livekit/components-styles';
 import HUD from './HUD';
-import { CameraOff, ShieldAlert, Zap } from 'lucide-react';
+import FightArena from './video/FightArena';
+import { ShieldAlert, Zap } from 'lucide-react';
 
 interface FightScreenProps {
   playerName: string;
   onLeave: () => void;
+  token: string;
+  livekitUrl: string;
+  roomCode: string;
 }
 
 type ActionType = 'PUNCH_LEFT' | 'PUNCH_RIGHT' | 'BLOCK' | 'DODGE' | 'IDLE';
@@ -20,7 +26,7 @@ interface PlayerState {
   name: string;
 }
 
-export default function FightScreen({ playerName, onLeave }: FightScreenProps) {
+export default function FightScreen({ playerName, onLeave, token, livekitUrl, roomCode }: FightScreenProps) {
   const [player1, setPlayer1] = useState<PlayerState>({
     hp: 100,
     maxHp: 100,
@@ -81,7 +87,7 @@ export default function FightScreen({ playerName, onLeave }: FightScreenProps) {
           }
           return prev;
         });
-        
+
         setHitEffect('p1');
         setTimeout(() => setHitEffect('none'), 200);
       }
@@ -133,7 +139,7 @@ export default function FightScreen({ playerName, onLeave }: FightScreenProps) {
           setPlayer1(prev => ({ ...prev, action: 'DODGE' }));
           break;
       }
-      
+
       // Reset to IDLE after a short delay
       setTimeout(() => {
         setPlayer1(prev => ({ ...prev, action: 'IDLE' }));
@@ -145,114 +151,118 @@ export default function FightScreen({ playerName, onLeave }: FightScreenProps) {
   }, [matchOver, player2.action, player1.name]);
 
   return (
-    <div className={`min-h-screen bg-black relative overflow-hidden flex flex-col ${hitEffect !== 'none' ? 'animate-shake' : ''}`}>
-      {/* Hit Flash Overlay */}
-      <AnimatePresence>
-        {hitEffect !== 'none' && (
-          <motion.div
-            initial={{ opacity: 0.8 }}
-            animate={{ opacity: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className={`absolute inset-0 z-30 pointer-events-none ${hitEffect === 'p1' ? 'bg-red-500/30' : 'bg-red-500/30'}`}
-          />
-        )}
-      </AnimatePresence>
+    <LiveKitRoom
+      token={token}
+      serverUrl={livekitUrl}
+      connect={true}
+      video={true}
+      audio={false}
+      onDisconnected={onLeave}
+      data-lk-theme="default"
+      style={{ height: '100vh' }}
+    >
+      <div className={`min-h-screen bg-black relative overflow-hidden flex flex-col ${hitEffect !== 'none' ? 'animate-shake' : ''}`}>
+        {/* Hit Flash Overlay */}
+        <AnimatePresence>
+          {hitEffect !== 'none' && (
+            <motion.div
+              initial={{ opacity: 0.8 }}
+              animate={{ opacity: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className={`absolute inset-0 z-30 pointer-events-none ${hitEffect === 'p1' ? 'bg-red-500/30' : 'bg-red-500/30'}`}
+            />
+          )}
+        </AnimatePresence>
 
-      {/* Split Screen Video Feeds */}
-      <div className="flex-1 flex flex-col md:flex-row relative z-0">
-        {/* Player 1 Feed */}
-        <div className="flex-1 relative border-b md:border-b-0 md:border-r border-[var(--color-hud-border)]">
-          <div className="absolute inset-0 bg-zinc-900 flex items-center justify-center">
-             <CameraOff className="w-16 h-16 text-zinc-700" />
-             <p className="absolute bottom-4 text-zinc-600 font-mono text-sm uppercase">Local Feed Active</p>
+        {/* Split Screen Video Feeds via LiveKit */}
+        <FightArena localPlayerName={playerName} />
+
+        {/* Action Overlays */}
+        <div className="absolute inset-0 flex flex-col md:flex-row pointer-events-none z-20">
+          {/* Player 1 Action */}
+          <div className="flex-1 relative">
+            <AnimatePresence>
+              {player1.action !== 'IDLE' && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.5 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 1.5 }}
+                  className="absolute inset-0 flex items-center justify-center"
+                >
+                  <div className="bg-black/50 px-6 py-3 rounded-full border border-[var(--color-neon-blue)] backdrop-blur-sm">
+                    <span className="text-[var(--color-neon-blue)] font-bold text-2xl uppercase tracking-widest">
+                      {player1.action.replace('_', ' ')}
+                    </span>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
-          {/* Action Overlay */}
-          <AnimatePresence>
-            {player1.action !== 'IDLE' && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.5 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.5 }}
-                className="absolute inset-0 flex items-center justify-center pointer-events-none"
-              >
-                <div className="bg-black/50 px-6 py-3 rounded-full border border-[var(--color-neon-blue)] backdrop-blur-sm">
-                  <span className="text-[var(--color-neon-blue)] font-bold text-2xl uppercase tracking-widest">
-                    {player1.action.replace('_', ' ')}
-                  </span>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+
+          {/* Player 2 Action */}
+          <div className="flex-1 relative">
+            <AnimatePresence>
+              {player2.action !== 'IDLE' && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.5 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 1.5 }}
+                  className="absolute inset-0 flex items-center justify-center"
+                >
+                  <div className="bg-black/50 px-6 py-3 rounded-full border border-[var(--color-neon-red)] backdrop-blur-sm">
+                    <span className="text-[var(--color-neon-red)] font-bold text-2xl uppercase tracking-widest">
+                      {player2.action.replace('_', ' ')}
+                    </span>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
 
-        {/* Player 2 Feed */}
-        <div className="flex-1 relative">
-          <div className="absolute inset-0 bg-zinc-900 flex items-center justify-center">
-             <CameraOff className="w-16 h-16 text-zinc-700" />
-             <p className="absolute bottom-4 text-zinc-600 font-mono text-sm uppercase">Remote Feed Active</p>
-          </div>
-          {/* Action Overlay */}
-          <AnimatePresence>
-            {player2.action !== 'IDLE' && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.5 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.5 }}
-                className="absolute inset-0 flex items-center justify-center pointer-events-none"
-              >
-                <div className="bg-black/50 px-6 py-3 rounded-full border border-[var(--color-neon-red)] backdrop-blur-sm">
-                  <span className="text-[var(--color-neon-red)] font-bold text-2xl uppercase tracking-widest">
-                    {player2.action.replace('_', ' ')}
-                  </span>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+        {/* HUD Overlay */}
+        <HUD
+          player1={player1}
+          player2={player2}
+          timeLeft={timeLeft}
+        />
+
+        {/* Match Over Overlay */}
+        <AnimatePresence>
+          {matchOver && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="absolute inset-0 bg-black/80 z-50 flex items-center justify-center backdrop-blur-md"
+            >
+              <div className="text-center">
+                <h2 className="text-6xl md:text-8xl font-bold uppercase tracking-tighter mb-4 glitch-text">
+                  K.O.
+                </h2>
+                <p className="text-2xl md:text-4xl font-mono text-[var(--color-neon-blue)] mb-8 uppercase">
+                  {winner} Wins
+                </p>
+                <button
+                  onClick={onLeave}
+                  className="bg-transparent border-2 border-white text-white px-8 py-3 font-bold uppercase tracking-widest hover:bg-white hover:text-black transition-colors"
+                >
+                  Return to Lobby
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Controls Hint */}
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 bg-black/60 px-4 py-2 rounded-full border border-zinc-800 backdrop-blur-sm">
+          <p className="text-xs font-mono text-zinc-400 uppercase flex items-center gap-4">
+            <span><kbd className="bg-zinc-800 px-1 rounded text-zinc-200">A</kbd> / <kbd className="bg-zinc-800 px-1 rounded text-zinc-200">D</kbd> Punch</span>
+            <span><kbd className="bg-zinc-800 px-1 rounded text-zinc-200">S</kbd> Block</span>
+            <span><kbd className="bg-zinc-800 px-1 rounded text-zinc-200">W</kbd> Dodge</span>
+          </p>
         </div>
       </div>
-
-      {/* HUD Overlay */}
-      <HUD 
-        player1={player1} 
-        player2={player2} 
-        timeLeft={timeLeft} 
-      />
-
-      {/* Match Over Overlay */}
-      <AnimatePresence>
-        {matchOver && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="absolute inset-0 bg-black/80 z-50 flex items-center justify-center backdrop-blur-md"
-          >
-            <div className="text-center">
-              <h2 className="text-6xl md:text-8xl font-bold uppercase tracking-tighter mb-4 glitch-text">
-                K.O.
-              </h2>
-              <p className="text-2xl md:text-4xl font-mono text-[var(--color-neon-blue)] mb-8 uppercase">
-                {winner} Wins
-              </p>
-              <button
-                onClick={onLeave}
-                className="bg-transparent border-2 border-white text-white px-8 py-3 font-bold uppercase tracking-widest hover:bg-white hover:text-black transition-colors"
-              >
-                Return to Lobby
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Controls Hint */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 bg-black/60 px-4 py-2 rounded-full border border-zinc-800 backdrop-blur-sm">
-        <p className="text-xs font-mono text-zinc-400 uppercase flex items-center gap-4">
-          <span><kbd className="bg-zinc-800 px-1 rounded text-zinc-200">A</kbd> / <kbd className="bg-zinc-800 px-1 rounded text-zinc-200">D</kbd> Punch</span>
-          <span><kbd className="bg-zinc-800 px-1 rounded text-zinc-200">S</kbd> Block</span>
-          <span><kbd className="bg-zinc-800 px-1 rounded text-zinc-200">W</kbd> Dodge</span>
-        </p>
-      </div>
-    </div>
+    </LiveKitRoom>
   );
 }
