@@ -26,7 +26,7 @@ export interface GameState {
 }
 
 export interface GameEvent {
-  type: 'FACEOFF_START' | 'FACEOFF_IMAGE' | 'FIGHT_START' | 'FIGHT_END' | 'GAME_STATE';
+  type: 'FACEOFF_START' | 'FACEOFF_IMAGE' | 'FIGHT_START' | 'FIGHT_END' | 'GAME_STATE' | 'RECAP_GENERATING' | 'RECAP_READY' | 'AGENT_READY' | 'CALIBRATION_START' | 'CALIBRATION_STATUS' | 'CALIBRATION_PASSED';
   [key: string]: unknown;
 }
 
@@ -34,6 +34,8 @@ export function useGameData() {
   const room = useRoomContext();
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [lastEvent, setLastEvent] = useState<GameEvent | null>(null);
+  const [recapData, setRecapData] = useState<{ commentary: any; stats: any } | null>(null);
+  const [isRecapGenerating, setIsRecapGenerating] = useState(false);
 
   useEffect(() => {
     const handleDataReceived = (
@@ -52,6 +54,16 @@ export function useGameData() {
         if (data.type === 'GAME_STATE') {
           setGameState(data as unknown as GameState);
         }
+        if (data.type === 'RECAP_GENERATING') {
+          setIsRecapGenerating(true);
+        }
+        if (data.type === 'RECAP_READY') {
+          setIsRecapGenerating(false);
+          setRecapData({
+            commentary: (data as any).commentary,
+            stats: (data as any).stats,
+          });
+        }
       } catch (err) {
         console.error('[GameData] Failed to parse message:', err);
       }
@@ -63,5 +75,5 @@ export function useGameData() {
     };
   }, [room]);
 
-  return { gameState, lastEvent };
+  return { gameState, lastEvent, recapData, isRecapGenerating };
 }

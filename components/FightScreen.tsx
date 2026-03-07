@@ -8,7 +8,10 @@ import HUD from './HUD';
 import FightArena from './video/FightArena';
 import DamageNumbers from './fight/DamageNumbers';
 import LowHPWarning from './fight/LowHPWarning';
+import AudioControls from './fight/AudioControls';
+import RecapScreen from './overlays/RecapScreen';
 import { useGameData, GameState } from '@/hooks/use-game-data';
+import { useAudio } from '@/hooks/use-audio';
 
 interface FightScreenProps {
   playerName: string;
@@ -46,7 +49,8 @@ export default function FightScreen({ playerName, onLeave, token, livekitUrl, ro
 }
 
 function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave: () => void }) {
-  const { gameState, lastEvent } = useGameData();
+  const { gameState, lastEvent, recapData, isRecapGenerating } = useGameData();
+  const audio = useAudio();
 
   const [player1, setPlayer1] = useState<PlayerState>({
     hp: 100,
@@ -70,6 +74,7 @@ function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave
   const [winner, setWinner] = useState<string | null>(null);
   const [agentConnected, setAgentConnected] = useState(false);
   const [lastDamageEvent, setLastDamageEvent] = useState<Record<string, unknown> | null>(null);
+  const [showRecap, setShowRecap] = useState(false);
   const prevHpRef = useRef({ p1: 100, p2: 100 });
 
   // Update state from agent game data
@@ -149,6 +154,44 @@ function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave
 
     return () => clearInterval(timer);
   }, [agentConnected, matchOver, player1.hp, player2.hp, player1.name, player2.name]);
+
+  // Initialize audio on mount
+  useEffect(() => {
+    audio.initAudio();
+  }, [audio.initAudio]);
+
+  // Update music tier from game state
+  useEffect(() => {
+    if (!gameState) return;
+    audio.updateFromGameState(
+      gameState.player1.hp,
+      gameState.player2.hp,
+      gameState.player1.maxHp
+    );
+  }, [gameState, audio.updateFromGameState]);
+
+  // Play SFX on damage events
+  useEffect(() => {
+    if (!lastDamageEvent) return;
+    const eventType = lastDamageEvent.type as string;
+    const isCombo = lastDamageEvent.isCombo as boolean;
+    audio.playEventSfx(eventType, isCombo);
+  }, [lastDamageEvent, audio.playEventSfx]);
+
+  // Play KO sound when match ends
+  useEffect(() => {
+    if (matchOver) {
+      audio.playKO();
+    }
+  }, [matchOver, audio.playKO]);
+
+  // Show recap screen after match ends
+  useEffect(() => {
+    if (matchOver) {
+      const timer = setTimeout(() => setShowRecap(true), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [matchOver]);
 
   return (
     <div className={`min-h-screen bg-black relative overflow-hidden flex flex-col ${hitEffect !== 'none' ? 'animate-shake' : ''}`}>
@@ -256,6 +299,34 @@ function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Post-Match Recap */}
+      <AnimatePresence>
+        {showRecap && (
+          <RecapScreen
+            commentary={recapData?.commentary || null}
+            isGenerating={isRecapGenerating}
+            winner={winner}
+            reason={recapData?.stats?.reason || null}
+            stats={recapData?.stats ? {
+              player1: recapData.stats.stats.player1,
+              player2: recapData.stats.stats.player2,
+              finalHp: recapData.stats.finalHp,
+              duration: recapData.stats.duration,
+            } : null}
+            onRematch={onLeave}
+            onExit={onLeave}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Audio Controls */}
+      <AudioControls
+        volume={audio.volume}
+        muted={audio.muted}
+        onVolumeChange={audio.setVolume}
+        onToggleMute={audio.toggleMute}
+      />
 
       {/* Connection indicator */}
       <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 bg-black/60 px-4 py-2 rounded-full border border-zinc-800 backdrop-blur-sm">

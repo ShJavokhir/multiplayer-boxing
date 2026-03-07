@@ -12,6 +12,7 @@ from livekit.agents import (
 )
 
 from calibration import run_calibration
+from commentary import generate_commentary
 from faceoff import run_faceoff
 from game_engine import FightEngine, Action
 from overshoot_detector import create_detector, ActionEvent
@@ -161,13 +162,24 @@ async def entrypoint(ctx: JobContext):
     await publish_game_event(ctx.room, fight_end)
     logger.info(f"Fight ended! Winner: {engine.state.winner} ({engine.state.win_reason})")
 
-    # Keep action log for Phase 8 (Gemini commentary)
+    # Publish recap generating status
+    await publish_game_event(ctx.room, {
+        "type": "RECAP_GENERATING",
+    })
+
+    # Generate AI commentary
     action_log = engine.get_action_log()
-    logger.info(f"Action log: {len(action_log)} events recorded")
+    commentary = await generate_commentary(fight_end, action_log)
 
-    # TODO: Phase 8 - Send action_log to Gemini for post-match commentary
+    # Publish recap
+    await publish_game_event(ctx.room, {
+        "type": "RECAP_READY",
+        "commentary": commentary,
+        "stats": fight_end,
+    })
+    logger.info("Post-match recap published")
 
-    # Keep agent alive for post-match
+    # Keep agent alive for a bit
     await asyncio.sleep(30)
     logger.info("Agent shutting down")
 
