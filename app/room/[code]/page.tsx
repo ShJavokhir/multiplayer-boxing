@@ -4,9 +4,11 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
 import FightScreen from '@/components/FightScreen';
+import CalibrationOverlay from '@/components/overlays/CalibrationOverlay';
+import FaceoffOverlay from '@/components/overlays/FaceoffOverlay';
 import { Copy, Check, Loader2, Users, Swords, AlertTriangle } from 'lucide-react';
 
-type RoomState = 'lobby' | 'ready' | 'fight' | 'finished';
+type RoomState = 'lobby' | 'ready' | 'calibrating' | 'faceoff' | 'fight' | 'finished';
 
 interface RoomData {
   id: number;
@@ -33,6 +35,11 @@ export default function RoomPage() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [isReady, setIsReady] = useState(false);
+  const [calibrationP1, setCalibrationP1] = useState<'checking' | 'passed' | 'failed'>('checking');
+  const [calibrationP2, setCalibrationP2] = useState<'checking' | 'passed' | 'failed'>('checking');
+  const [calibrationHint, setCalibrationHint] = useState<string>('');
+  const [faceoffImage, setFaceoffImage] = useState<string>('');
+  const [isGeneratingPoster, setIsGeneratingPoster] = useState(false);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Fetch room data
@@ -94,10 +101,26 @@ export default function RoomPage() {
 
   const handleReady = () => {
     setIsReady(true);
-    // Transition to fight after a brief moment
     setTimeout(() => {
-      setRoomState('fight');
-    }, 1500);
+      setRoomState('calibrating');
+      // Auto-pass calibration after 3 seconds as fallback
+      setTimeout(() => {
+        setCalibrationP1('passed');
+      }, 1500);
+      setTimeout(() => {
+        setCalibrationP2('passed');
+      }, 2500);
+    }, 1000);
+  };
+
+  const handleCalibrationComplete = () => {
+    setRoomState('faceoff');
+    setIsGeneratingPoster(true);
+    // Actual poster/countdown will trigger transition via onCountdownComplete
+  };
+
+  const handleFightStart = () => {
+    setRoomState('fight');
   };
 
   const handleLeave = () => {
@@ -385,6 +408,31 @@ export default function RoomPage() {
           )}
         </AnimatePresence>
       </div>
+
+      {/* Calibration Overlay */}
+      <AnimatePresence>
+        {roomState === 'calibrating' && (
+          <CalibrationOverlay
+            player1Status={calibrationP1}
+            player2Status={calibrationP2}
+            hint={calibrationHint}
+            onComplete={handleCalibrationComplete}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Faceoff Overlay */}
+      <AnimatePresence>
+        {roomState === 'faceoff' && (
+          <FaceoffOverlay
+            player1Name={room.player1_name}
+            player2Name={room.player2_name || 'OPPONENT'}
+            posterImage={faceoffImage}
+            isGenerating={isGeneratingPoster}
+            onCountdownComplete={handleFightStart}
+          />
+        )}
+      </AnimatePresence>
     </main>
   );
 }

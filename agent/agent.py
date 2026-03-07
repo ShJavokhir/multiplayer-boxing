@@ -9,6 +9,8 @@ from livekit.agents import (
     WorkerOptions,
     cli,
 )
+from calibration import run_calibration
+from faceoff import run_faceoff
 
 load_dotenv()
 
@@ -83,11 +85,29 @@ async def entrypoint(ctx: JobContext):
         "message": "ShadowStrike agent is online",
     })
 
-    # Keep agent alive
+    # Wait for both players to join
+    while len(get_player_participants()) < 2:
+        await asyncio.sleep(1)
+
+    current_players = get_player_participants()
+    player_names = list(current_players.keys())
+    logger.info(f"Both players present: {player_names}")
+
+    # Run calibration
+    await run_calibration(ctx.room, current_players)
+
+    # Run faceoff
+    await run_faceoff(
+        ctx.room,
+        player_names[0] if len(player_names) > 0 else "Player 1",
+        player_names[1] if len(player_names) > 1 else "Player 2",
+    )
+
+    # TODO: Phase 5 - Start fight engine here
+    logger.info("Fight sequence complete - agent staying alive for game loop")
+
+    # Keep agent alive for future game engine
     while True:
-        current_players = get_player_participants()
-        if len(current_players) >= 2:
-            logger.info(f"Both players present: {list(current_players.keys())}")
         await asyncio.sleep(5)
 
 
