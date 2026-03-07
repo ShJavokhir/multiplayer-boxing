@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getRoom, joinRoom } from "@/lib/db";
+import { getRoom, joinRoom, setWinner } from "@/lib/db";
 import { generateToken, LIVEKIT_URL } from "@/lib/livekit";
 
 export async function GET(
@@ -71,6 +71,44 @@ export async function POST(
     console.error("Error joining room:", error);
     return NextResponse.json(
       { error: "Failed to join room" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ code: string }> }
+): Promise<NextResponse> {
+  try {
+    const { code } = await params;
+    const body = await request.json();
+    const { winner } = body as { winner: string };
+
+    if (!winner || typeof winner !== "string") {
+      return NextResponse.json(
+        { error: "winner is required" },
+        { status: 400 }
+      );
+    }
+
+    const room = getRoom(code);
+
+    if (!room) {
+      return NextResponse.json(
+        { error: "Room not found" },
+        { status: 404 }
+      );
+    }
+
+    setWinner(code, winner);
+    const updatedRoom = getRoom(code);
+
+    return NextResponse.json({ room: updatedRoom });
+  } catch (error) {
+    console.error("Error setting winner:", error);
+    return NextResponse.json(
+      { error: "Failed to set winner" },
       { status: 500 }
     );
   }
