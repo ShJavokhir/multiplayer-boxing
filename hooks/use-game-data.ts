@@ -22,6 +22,7 @@ export interface GameState {
   };
   timeLeft: number;
   status: string;
+  winner: string | null;
 }
 
 export interface GameEvent {

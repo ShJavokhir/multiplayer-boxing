@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import time
 from dotenv import load_dotenv
 from livekit import rtc
 from livekit.agents import (
@@ -9,13 +10,19 @@ from livekit.agents import (
     WorkerOptions,
     cli,
 )
+
 from calibration import run_calibration
 from faceoff import run_faceoff
+from game_engine import FightEngine, Action
+from overshoot_detector import create_detector, ActionEvent
 
 load_dotenv()
 
 logger = logging.getLogger("shadowstrike-agent")
 logger.setLevel(logging.INFO)
+
+STATE_BROADCAST_INTERVAL = 0.25  # 4 times per second
+TIMER_TICK_INTERVAL = 1.0  # Timer decrements every second
 
 
 async def publish_game_event(room: rtc.Room, event: dict):
@@ -78,7 +85,7 @@ async def entrypoint(ctx: JobContext):
 
     logger.info("Agent ready - waiting for participants")
 
-    # Send a test message to verify data channel works
+    # Send agent ready message
     await asyncio.sleep(2)
     await publish_game_event(ctx.room, {
         "type": "AGENT_READY",
@@ -97,18 +104,72 @@ async def entrypoint(ctx: JobContext):
     await run_calibration(ctx.room, current_players)
 
     # Run faceoff
-    await run_faceoff(
-        ctx.room,
-        player_names[0] if len(player_names) > 0 else "Player 1",
-        player_names[1] if len(player_names) > 1 else "Player 2",
-    )
+    p1_name = player_names[0]
+    p2_name = player_names[1] if len(player_names) > 1 else "Player 2"
+    await run_faceoff(ctx.room, p1_name, p2_name)
 
-    # TODO: Phase 5 - Start fight engine here
-    logger.info("Fight sequence complete - agent staying alive for game loop")
+    # ============ FIGHT PHASE ============
+    logger.info(f"Starting fight: {p1_name} vs {p2_name}")
 
-    # Keep agent alive for future game engine
-    while True:
-        await asyncio.sleep(5)
+    engine = FightEngine(p1_name, p2_name)
+
+    # Action handler - called by the detector when an action is detected
+    def on_action(event: ActionEvent):
+        if engine.is_finished:
+            return
+        try:
+            action = Action(event.action)
+        except ValueError:
+            return
+
+        damage_event = engine.register_action(event.player_id, action, event.confidence)
+        if damage_event:
+            logger.info(
+                f"Combat: {damage_event.attacker} {damage_event.event_type.value} "
+                f"{damage_event.defender} for {damage_event.damage_dealt} damage"
+            )
+
+    # Start action detection
+    detector = create_detector(on_action)
+    await detector.start(player_names)
+
+    # State broadcast loop
+    last_timer_tick = time.time()
+
+    while not engine.is_finished:
+        now = time.time()
+
+        # Update timer
+        if now - last_timer_tick >= TIMER_TICK_INTERVAL:
+            engine.update_timer(now - last_timer_tick)
+            last_timer_tick = now
+
+        # Broadcast game state
+        state = engine.get_state_dict()
+        await publish_game_event(ctx.room, state)
+
+        await asyncio.sleep(STATE_BROADCAST_INTERVAL)
+
+    # Fight ended
+    await detector.stop()
+
+    # Publish final state and fight end
+    final_state = engine.get_state_dict()
+    await publish_game_event(ctx.room, final_state)
+
+    fight_end = engine.get_fight_end_dict()
+    await publish_game_event(ctx.room, fight_end)
+    logger.info(f"Fight ended! Winner: {engine.state.winner} ({engine.state.win_reason})")
+
+    # Keep action log for Phase 8 (Gemini commentary)
+    action_log = engine.get_action_log()
+    logger.info(f"Action log: {len(action_log)} events recorded")
+
+    # TODO: Phase 8 - Send action_log to Gemini for post-match commentary
+
+    # Keep agent alive for post-match
+    await asyncio.sleep(30)
+    logger.info("Agent shutting down")
 
 
 if __name__ == "__main__":
