@@ -13,3 +13,4 @@ agent/__pycache__/
 agent/.venv/
 agent/*.pyc
 tsconfig.tsbuildinfo
+agent/venv/

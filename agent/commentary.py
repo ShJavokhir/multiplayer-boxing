@@ -58,7 +58,7 @@ async def generate_commentary(
         # Run synchronous Gemini SDK call in a thread to avoid blocking asyncio
         def _call_gemini():
             return client.models.generate_content(
-                model="gemini-2.0-flash",
+                model="gemini-2.5-flash-lite",
                 contents=[
                     {
                         "role": "user",
