@@ -18,11 +18,17 @@ function getDb(): Database.Database {
       livekit_room TEXT NOT NULL,
       player1_name TEXT NOT NULL,
       player2_name TEXT,
+      player1_ready INTEGER NOT NULL DEFAULT 0,
+      player2_ready INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'waiting',
       winner TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
   `);
+
+  // Migration for existing DBs that lack ready columns
+  try { _db.exec(`ALTER TABLE rooms ADD COLUMN player1_ready INTEGER NOT NULL DEFAULT 0`); } catch {}
+  try { _db.exec(`ALTER TABLE rooms ADD COLUMN player2_ready INTEGER NOT NULL DEFAULT 0`); } catch {}
 
   _db.exec(`
     CREATE TABLE IF NOT EXISTS matches (
@@ -46,6 +52,8 @@ export interface Room {
   livekit_room: string;
   player1_name: string;
   player2_name: string | null;
+  player1_ready: number;
+  player2_ready: number;
   status: string;
   winner: string | null;
   created_at: string;
@@ -76,6 +84,20 @@ export function getRoom(code: string): Room | undefined {
 export function joinRoom(code: string, player2Name: string): Room {
   const db = getDb();
   db.prepare(`UPDATE rooms SET player2_name = ?, status = 'ready' WHERE code = ?`).run(player2Name, code);
+  return db.prepare(`SELECT * FROM rooms WHERE code = ?`).get(code) as Room;
+}
+
+export function markPlayerReady(code: string, playerName: string): Room | undefined {
+  const db = getDb();
+  const room = db.prepare(`SELECT * FROM rooms WHERE code = ?`).get(code) as Room | undefined;
+  if (!room) return undefined;
+
+  if (room.player1_name === playerName) {
+    db.prepare(`UPDATE rooms SET player1_ready = 1 WHERE code = ?`).run(code);
+  } else if (room.player2_name === playerName) {
+    db.prepare(`UPDATE rooms SET player2_ready = 1 WHERE code = ?`).run(code);
+  }
+
   return db.prepare(`SELECT * FROM rooms WHERE code = ?`).get(code) as Room;
 }
 

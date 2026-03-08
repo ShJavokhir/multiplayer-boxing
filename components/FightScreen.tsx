@@ -10,6 +10,7 @@ import DamageNumbers from './fight/DamageNumbers';
 import LowHPWarning from './fight/LowHPWarning';
 import AudioControls from './fight/AudioControls';
 import RecapScreen from './overlays/RecapScreen';
+import FaceoffOverlay from './overlays/FaceoffOverlay';
 import { useGameData, GameState } from '@/hooks/use-game-data';
 import { useAudio } from '@/hooks/use-audio';
 
@@ -19,6 +20,8 @@ interface FightScreenProps {
   token: string;
   livekitUrl: string;
   roomCode: string;
+  player1Name: string;
+  player2Name: string;
 }
 
 type ActionType = 'PUNCH' | 'PUNCH_LEFT' | 'PUNCH_RIGHT' | 'BLOCK' | 'DODGE' | 'IDLE';
@@ -31,7 +34,7 @@ interface PlayerState {
   name: string;
 }
 
-export default function FightScreen({ playerName, onLeave, token, livekitUrl, roomCode }: FightScreenProps) {
+export default function FightScreen({ playerName, onLeave, token, livekitUrl, roomCode, player1Name, player2Name }: FightScreenProps) {
   return (
     <LiveKitRoom
       token={token}
@@ -43,14 +46,22 @@ export default function FightScreen({ playerName, onLeave, token, livekitUrl, ro
       data-lk-theme="default"
       style={{ height: '100vh' }}
     >
-      <FightScreenInner playerName={playerName} onLeave={onLeave} />
+      <FightScreenInner playerName={playerName} onLeave={onLeave} player1Name={player1Name} player2Name={player2Name} />
     </LiveKitRoom>
   );
 }
 
-function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave: () => void }) {
-  const { gameState, lastEvent, recapData, isRecapGenerating } = useGameData();
+function FightScreenInner({ playerName, onLeave, player1Name, player2Name }: { playerName: string; onLeave: () => void; player1Name: string; player2Name: string }) {
+  const { gameState, lastEvent, recapData, isRecapGenerating, faceoffImage, fightStarted } = useGameData();
   const audio = useAudio();
+  const [localFightStarted, setLocalFightStarted] = useState(false);
+
+  // Fight starts when either the agent sends FIGHT_START or the faceoff countdown completes
+  const isFighting = fightStarted || localFightStarted;
+
+  const handleFaceoffComplete = useCallback(() => {
+    setLocalFightStarted(true);
+  }, []);
 
   const [player1, setPlayer1] = useState<PlayerState>({
     hp: 100,
@@ -137,9 +148,9 @@ function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave
     }
   }, [lastEvent]);
 
-  // Fallback: local timer if agent isn't connected
+  // Fallback: local timer if agent isn't connected (only during fight, not faceoff)
   useEffect(() => {
-    if (agentConnected || matchOver) return;
+    if (!isFighting || agentConnected || matchOver) return;
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
@@ -153,7 +164,7 @@ function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [agentConnected, matchOver, player1.hp, player2.hp, player1.name, player2.name]);
+  }, [isFighting, agentConnected, matchOver, player1.hp, player2.hp, player1.name, player2.name]);
 
   // Initialize audio on mount
   useEffect(() => {
@@ -194,10 +205,10 @@ function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave
   }, [matchOver]);
 
   return (
-    <div className={`min-h-screen bg-black relative overflow-hidden flex flex-col ${hitEffect !== 'none' ? 'animate-shake' : ''}`}>
+    <div className={`min-h-screen bg-black relative overflow-hidden flex flex-col ${isFighting && hitEffect !== 'none' ? 'animate-shake' : ''}`}>
       {/* Hit Flash Overlay */}
       <AnimatePresence>
-        {hitEffect !== 'none' && (
+        {isFighting && hitEffect !== 'none' && (
           <motion.div
             initial={{ opacity: 0.8 }}
             animate={{ opacity: 0 }}
@@ -208,71 +219,89 @@ function FightScreenInner({ playerName, onLeave }: { playerName: string; onLeave
         )}
       </AnimatePresence>
 
-      {/* Split Screen Video Feeds via LiveKit */}
+      {/* Split Screen Video Feeds via LiveKit — always visible */}
       <FightArena localPlayerName={playerName} />
 
-      {/* Action Overlays */}
-      <div className="absolute inset-0 flex flex-col md:flex-row pointer-events-none z-20">
-        {/* Player 1 Action */}
-        <div className="flex-1 relative">
-          <AnimatePresence>
-            {player1.action !== 'IDLE' && (
-              <motion.div
-                key={`p1-${player1.action}`}
-                initial={{ opacity: 0, scale: 0.5 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.5 }}
-                className="absolute inset-0 flex items-center justify-center"
-              >
-                <div className="bg-black/50 px-6 py-3 rounded-full border border-[var(--color-neon-blue)] backdrop-blur-sm">
-                  <span className="text-[var(--color-neon-blue)] font-bold text-2xl uppercase tracking-widest">
-                    {player1.action.replace('_', ' ')}
-                  </span>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+      {/* Faceoff Overlay — shown before fight starts, on top of video feeds */}
+      <AnimatePresence>
+        {!isFighting && (
+          <FaceoffOverlay
+            player1Name={player1Name}
+            player2Name={player2Name}
+            posterImage={faceoffImage}
+            isGenerating={true}
+            onCountdownComplete={handleFaceoffComplete}
+          />
+        )}
+      </AnimatePresence>
 
-        {/* Player 2 Action */}
-        <div className="flex-1 relative">
-          <AnimatePresence>
-            {player2.action !== 'IDLE' && (
-              <motion.div
-                key={`p2-${player2.action}`}
-                initial={{ opacity: 0, scale: 0.5 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.5 }}
-                className="absolute inset-0 flex items-center justify-center"
-              >
-                <div className="bg-black/50 px-6 py-3 rounded-full border border-[var(--color-neon-red)] backdrop-blur-sm">
-                  <span className="text-[var(--color-neon-red)] font-bold text-2xl uppercase tracking-widest">
-                    {player2.action.replace('_', ' ')}
-                  </span>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </div>
+      {/* Fight UI — only visible once fight has started */}
+      {isFighting && (
+        <>
+          {/* Action Overlays */}
+          <div className="absolute inset-0 flex flex-col md:flex-row pointer-events-none z-20">
+            {/* Player 1 Action */}
+            <div className="flex-1 relative">
+              <AnimatePresence>
+                {player1.action !== 'IDLE' && (
+                  <motion.div
+                    key={`p1-${player1.action}`}
+                    initial={{ opacity: 0, scale: 0.5 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 1.5 }}
+                    className="absolute inset-0 flex items-center justify-center"
+                  >
+                    <div className="bg-black/50 px-6 py-3 rounded-full border border-[var(--color-neon-blue)] backdrop-blur-sm">
+                      <span className="text-[var(--color-neon-blue)] font-bold text-2xl uppercase tracking-widest">
+                        {player1.action.replace('_', ' ')}
+                      </span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
 
-      {/* HUD Overlay */}
-      <HUD
-        player1={player1}
-        player2={player2}
-        timeLeft={timeLeft}
-      />
+            {/* Player 2 Action */}
+            <div className="flex-1 relative">
+              <AnimatePresence>
+                {player2.action !== 'IDLE' && (
+                  <motion.div
+                    key={`p2-${player2.action}`}
+                    initial={{ opacity: 0, scale: 0.5 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 1.5 }}
+                    className="absolute inset-0 flex items-center justify-center"
+                  >
+                    <div className="bg-black/50 px-6 py-3 rounded-full border border-[var(--color-neon-red)] backdrop-blur-sm">
+                      <span className="text-[var(--color-neon-red)] font-bold text-2xl uppercase tracking-widest">
+                        {player2.action.replace('_', ' ')}
+                      </span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
 
-      {/* Damage Numbers */}
-      <DamageNumbers
-        lastEvent={lastDamageEvent}
-        player1Name={player1.name}
-        player2Name={player2.name}
-      />
+          {/* HUD Overlay */}
+          <HUD
+            player1={player1}
+            player2={player2}
+            timeLeft={timeLeft}
+          />
 
-      {/* Low HP Warnings */}
-      <LowHPWarning side="left" active={player1.hp <= 25 && player1.hp > 0} />
-      <LowHPWarning side="right" active={player2.hp <= 25 && player2.hp > 0} />
+          {/* Damage Numbers */}
+          <DamageNumbers
+            lastEvent={lastDamageEvent}
+            player1Name={player1.name}
+            player2Name={player2.name}
+          />
+
+          {/* Low HP Warnings */}
+          <LowHPWarning side="left" active={player1.hp <= 25 && player1.hp > 0} />
+          <LowHPWarning side="right" active={player2.hp <= 25 && player2.hp > 0} />
+        </>
+      )}
 
       {/* Match Over Overlay */}
       <AnimatePresence>

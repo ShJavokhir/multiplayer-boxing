@@ -1,6 +1,6 @@
-"""NanoBanana poster generation for faceoff.
+"""Gemini-powered faceoff poster generation.
 
-Captures frames from both players and generates a VS poster.
+Generates a VS poster using Gemini's image generation capabilities.
 Falls back to a text-only faceoff if generation fails.
 """
 
@@ -9,14 +9,19 @@ import base64
 import json
 import logging
 import os
-from io import BytesIO
 
-import httpx
+from google import genai
+from google.genai import types
 
 logger = logging.getLogger("shadowstrike-agent")
 
-NANOBANANA_API_KEY = os.getenv("NANOBANANA_API_KEY", "")
-FACEOFF_TIMEOUT = 12.0  # Max seconds to wait for poster generation
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+
+# Models to try for image generation, in order of preference
+IMAGE_MODELS = [
+    "gemini-2.0-flash-preview-image-generation",
+    "gemini-2.0-flash-exp",
+]
 
 
 async def publish_event(room, event: dict):
@@ -25,53 +30,75 @@ async def publish_event(room, event: dict):
     await room.local_participant.publish_data(payload, reliable=True, topic="game")
 
 
-async def generate_poster(player1_name: str, player2_name: str) -> str | None:
-    """Generate a faceoff poster using NanoBanana API.
+def _extract_image_from_response(response) -> str | None:
+    """Extract base64 data URL from a Gemini response."""
+    try:
+        if not response.candidates:
+            return None
+        content = response.candidates[0].content
+        if not content or not content.parts:
+            return None
+        for part in content.parts:
+            if part.inline_data is not None:
+                raw = part.inline_data.data
+                if isinstance(raw, bytes):
+                    b64_data = base64.b64encode(raw).decode("utf-8")
+                else:
+                    b64_data = str(raw)
+                mime_type = part.inline_data.mime_type or "image/png"
+                return f"data:{mime_type};base64,{b64_data}"
+    except Exception as e:
+        logger.error(f"Error extracting image from response: {e}")
+    return None
 
+
+async def generate_poster(player1_name: str, player2_name: str) -> str | None:
+    """Generate a faceoff poster using Gemini image generation.
+
+    Tries multiple model names as fallback.
     Returns base64 data URL string or None if generation fails.
     """
-    if not NANOBANANA_API_KEY:
-        logger.warning("NanoBanana API key not set, skipping poster generation")
+    if not GEMINI_API_KEY:
+        logger.warning("GEMINI_API_KEY not set, skipping poster generation")
         return None
 
-    try:
-        async with httpx.AsyncClient(timeout=FACEOFF_TIMEOUT) as client:
-            # NanoBanana API call - adjust endpoint and payload as needed
-            response = await client.post(
-                "https://api.nanobanana.com/v2/generate",
-                headers={
-                    "Authorization": f"Bearer {NANOBANANA_API_KEY}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "prompt": (
-                        f"Epic fighting game versus poster. Two fighters in dramatic confrontation. "
-                        f"Left fighter named '{player1_name}' in blue energy. "
-                        f"Right fighter named '{player2_name}' in red energy. "
-                        f"Dark cinematic background with electric sparks between them. "
-                        f"Bold 'VS' text in center. Dramatic lighting, high contrast. "
-                        f"Style: Street Fighter promotional art, neon cyberpunk aesthetic."
+    client = genai.Client(api_key=GEMINI_API_KEY)
+
+    prompt = (
+        f"Generate an image: Epic fighting game VS poster. "
+        f"Left side: fighter named '{player1_name}' surrounded by blue neon energy. "
+        f"Right side: fighter named '{player2_name}' surrounded by red neon energy. "
+        f"Bold 'VS' text in the center. Dark cinematic background with electric sparks. "
+        f"Style: Street Fighter promotional art, neon cyberpunk aesthetic, dramatic lighting."
+    )
+
+    for model_name in IMAGE_MODELS:
+        try:
+            logger.info(f"Trying poster generation with model: {model_name}")
+
+            def _call(m=model_name):
+                return client.models.generate_content(
+                    model=m,
+                    contents=[prompt],
+                    config=types.GenerateContentConfig(
+                        response_modalities=["IMAGE"],
                     ),
-                    "aspect_ratio": "16:9",
-                    "style": "cinematic",
-                },
-            )
+                )
 
-            if response.status_code == 200:
-                data = response.json()
-                image_data = data.get("image", data.get("output", ""))
-                if image_data:
-                    # Ensure it's a data URL
-                    if not image_data.startswith("data:"):
-                        image_data = f"data:image/png;base64,{image_data}"
-                    return image_data
+            response = await asyncio.to_thread(_call)
+            data_url = _extract_image_from_response(response)
+            if data_url:
+                logger.info(f"Poster generated successfully with model: {model_name}")
+                return data_url
+            else:
+                logger.warning(f"Model {model_name} returned no image data")
 
-            logger.error(f"NanoBanana API error: {response.status_code}")
-            return None
+        except Exception as e:
+            logger.warning(f"Model {model_name} failed: {e}")
+            continue
 
-    except Exception as e:
-        logger.error(f"NanoBanana generation failed: {e}")
-        return None
+    logger.error("All image generation models failed")
+    return None
 
 
 async def run_faceoff(room, player1_name: str, player2_name: str):
@@ -92,22 +119,19 @@ async def run_faceoff(room, player1_name: str, player2_name: str):
     poster = await generate_poster(player1_name, player2_name)
 
     if poster:
-        logger.info("Poster generated successfully")
+        logger.info("Poster generated, sending to clients")
         await publish_event(room, {
             "type": "FACEOFF_IMAGE",
             "image": poster,
         })
     else:
         logger.info("No poster generated, proceeding with countdown only")
-        # Send a signal that we're skipping the poster
         await publish_event(room, {
             "type": "FACEOFF_IMAGE",
-            "image": "",  # Empty means no poster, frontend will handle fallback
+            "image": "",
         })
 
     # Wait for poster display + countdown (handled by frontend)
-    # The frontend does the 3-2-1 countdown and sends back when ready
-    # We wait a reasonable time then start the fight
     await asyncio.sleep(7)  # poster display (2s) + countdown (3s) + fight text (2s)
 
     # Signal fight start

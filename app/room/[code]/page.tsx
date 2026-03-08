@@ -5,7 +5,6 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'motion/react';
 import FightScreen from '@/components/FightScreen';
 import CalibrationOverlay from '@/components/overlays/CalibrationOverlay';
-import FaceoffOverlay from '@/components/overlays/FaceoffOverlay';
 import { Copy, Check, Loader2, Users, Swords, AlertTriangle } from 'lucide-react';
 
 type RoomState = 'lobby' | 'ready' | 'calibrating' | 'faceoff' | 'fight' | 'finished';
@@ -16,6 +15,8 @@ interface RoomData {
   livekit_room: string;
   player1_name: string;
   player2_name: string | null;
+  player1_ready: number;
+  player2_ready: number;
   status: string;
   winner: string | null;
   created_at: string;
@@ -51,8 +52,6 @@ function RoomPageContent() {
   const [calibrationP1, setCalibrationP1] = useState<'checking' | 'passed' | 'failed'>('checking');
   const [calibrationP2, setCalibrationP2] = useState<'checking' | 'passed' | 'failed'>('checking');
   const [calibrationHint, setCalibrationHint] = useState<string>('');
-  const [faceoffImage, setFaceoffImage] = useState<string>('');
-  const [isGeneratingPoster, setIsGeneratingPoster] = useState(false);
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Fetch room data
@@ -85,20 +84,21 @@ function RoomPageContent() {
     }
   }, [code, fetchRoom]);
 
-  // Poll for room updates every 2 seconds
+  // Poll for room updates (faster when waiting for opponent to ready up)
   useEffect(() => {
     if (roomState !== 'lobby' && roomState !== 'ready') return;
 
+    const interval = roomState === 'ready' && isReady ? 1000 : 2000;
     pollingRef.current = setInterval(() => {
       fetchRoom();
-    }, 2000);
+    }, interval);
 
     return () => {
       if (pollingRef.current) {
         clearInterval(pollingRef.current);
       }
     };
-  }, [roomState, fetchRoom]);
+  }, [roomState, fetchRoom, isReady]);
 
   // Update room state based on room data
   useEffect(() => {
@@ -119,28 +119,34 @@ function RoomPageContent() {
     setTimeout(() => setCopied(false), 2000);
   }, [code]);
 
-  const handleReady = () => {
+  const handleReady = async () => {
     setIsReady(true);
-    setTimeout(() => {
-      setRoomState('calibrating');
-      // Auto-pass calibration after 3 seconds as fallback
-      setTimeout(() => {
-        setCalibrationP1('passed');
-      }, 1500);
-      setTimeout(() => {
-        setCalibrationP2('passed');
-      }, 2500);
-    }, 1000);
+    try {
+      await fetch(`/api/rooms/${code}/ready`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerName }),
+      });
+      // Immediately re-fetch to get updated ready status
+      fetchRoom();
+    } catch {
+      // Silently fail — polling will catch up
+    }
   };
+
+  // When both players are ready, proceed to faceoff (skip calibration)
+  useEffect(() => {
+    if (!room || roomState !== 'ready') return;
+    if (room.player1_ready && room.player2_ready) {
+      setRoomState('calibrating');
+      // Auto-pass calibration then proceed to faceoff
+      setTimeout(() => setCalibrationP1('passed'), 1500);
+      setTimeout(() => setCalibrationP2('passed'), 2500);
+    }
+  }, [room, roomState]);
 
   const handleCalibrationComplete = () => {
     setRoomState('faceoff');
-    setIsGeneratingPoster(true);
-    // Actual poster/countdown will trigger transition via onCountdownComplete
-  };
-
-  const handleFightStart = () => {
-    setRoomState('fight');
   };
 
   const handleLeave = () => {
@@ -196,14 +202,16 @@ function RoomPageContent() {
     );
   }
 
-  // Fight state
-  if (roomState === 'fight') {
+  // Faceoff + Fight state — LiveKit connected, video feeds visible
+  if (roomState === 'faceoff' || roomState === 'fight') {
     return <FightScreen
       playerName={playerName || room.player1_name}
       onLeave={handleLeave}
       token={token}
       livekitUrl={livekitUrl}
       roomCode={code}
+      player1Name={room.player1_name}
+      player2Name={room.player2_name || 'OPPONENT'}
     />;
   }
 
@@ -337,11 +345,17 @@ function RoomPageContent() {
                   transition={{ duration: 0.6, delay: 0.2 }}
                   className="flex-1 text-right"
                 >
-                  <div className="hud-panel p-6 sm:p-8 rounded-lg border-[var(--color-neon-blue)]">
+                  <div className={`hud-panel p-6 sm:p-8 rounded-lg ${room.player1_ready ? 'border-green-400' : 'border-[var(--color-neon-blue)]'}`}
+                    style={room.player1_ready ? { borderColor: '#4ade80' } : undefined}>
                     <p className="text-xs font-mono text-gray-500 uppercase mb-2">Player 1</p>
                     <h3 className="text-2xl sm:text-3xl md:text-4xl font-bold text-[var(--color-neon-blue)] uppercase tracking-wider break-all">
                       {room.player1_name}
                     </h3>
+                    {room.player1_ready ? (
+                      <p className="text-sm font-mono text-green-400 uppercase mt-2 tracking-widest">Ready</p>
+                    ) : (
+                      <p className="text-sm font-mono text-gray-600 uppercase mt-2 tracking-widest">Waiting...</p>
+                    )}
                   </div>
                 </motion.div>
 
@@ -364,11 +378,17 @@ function RoomPageContent() {
                   transition={{ duration: 0.6, delay: 0.2 }}
                   className="flex-1 text-left"
                 >
-                  <div className="hud-panel p-6 sm:p-8 rounded-lg border-[var(--color-neon-red)]" style={{ borderColor: 'var(--color-neon-red)' }}>
+                  <div className={`hud-panel p-6 sm:p-8 rounded-lg ${room.player2_ready ? 'border-green-400' : 'border-[var(--color-neon-red)]'}`}
+                    style={room.player2_ready ? { borderColor: '#4ade80' } : { borderColor: 'var(--color-neon-red)' }}>
                     <p className="text-xs font-mono text-gray-500 uppercase mb-2">Player 2</p>
                     <h3 className="text-2xl sm:text-3xl md:text-4xl font-bold text-[var(--color-neon-red)] uppercase tracking-wider break-all">
                       {room.player2_name}
                     </h3>
+                    {room.player2_ready ? (
+                      <p className="text-sm font-mono text-green-400 uppercase mt-2 tracking-widest">Ready</p>
+                    ) : (
+                      <p className="text-sm font-mono text-gray-600 uppercase mt-2 tracking-widest">Waiting...</p>
+                    )}
                   </div>
                 </motion.div>
               </div>
@@ -379,7 +399,7 @@ function RoomPageContent() {
                 <span className="font-mono text-lg text-[var(--color-neon-blue)] tracking-widest">{code}</span>
               </div>
 
-              {/* Ready button or waiting */}
+              {/* Ready button or waiting for opponent */}
               {!isReady ? (
                 <motion.button
                   initial={{ opacity: 0, y: 20 }}
@@ -400,11 +420,13 @@ function RoomPageContent() {
                   className="text-center"
                 >
                   <motion.p
-                    className="text-2xl font-bold text-[var(--color-neon-red)] uppercase tracking-widest glitch-text"
-                    animate={{ opacity: [1, 0.5, 1] }}
-                    transition={{ duration: 0.8, repeat: Infinity }}
+                    className="text-2xl font-bold text-green-400 uppercase tracking-widest"
+                    animate={{ opacity: [1, 0.7, 1] }}
+                    transition={{ duration: 1.5, repeat: Infinity }}
                   >
-                    Initializing Combat...
+                    {room.player1_ready && room.player2_ready
+                      ? 'Both Ready — Starting...'
+                      : 'Ready! Waiting for opponent...'}
                   </motion.p>
                 </motion.div>
               )}
@@ -452,18 +474,6 @@ function RoomPageContent() {
         )}
       </AnimatePresence>
 
-      {/* Faceoff Overlay */}
-      <AnimatePresence>
-        {roomState === 'faceoff' && (
-          <FaceoffOverlay
-            player1Name={room.player1_name}
-            player2Name={room.player2_name || 'OPPONENT'}
-            posterImage={faceoffImage}
-            isGenerating={isGeneratingPoster}
-            onCountdownComplete={handleFightStart}
-          />
-        )}
-      </AnimatePresence>
     </main>
   );
 }

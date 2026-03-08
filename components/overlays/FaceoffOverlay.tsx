@@ -23,9 +23,9 @@ export default function FaceoffOverlay({
   const [showFight, setShowFight] = useState(false);
   const [posterRevealed, setPosterRevealed] = useState(false);
 
-  // Start countdown when poster is ready (or after timeout for fallback)
+  // Start countdown when poster is ready
   useEffect(() => {
-    if (posterImage && !posterRevealed) {
+    if (posterImage && posterImage.length > 0 && !posterRevealed) {
       setPosterRevealed(true);
       // Show poster for 2 seconds, then start countdown
       const timer = setTimeout(() => {
@@ -35,14 +35,23 @@ export default function FaceoffOverlay({
     }
   }, [posterImage, posterRevealed]);
 
+  // Start countdown immediately when server says no poster (empty string)
+  useEffect(() => {
+    if (posterImage === '' && countdown === null) {
+      // Brief pause for VS display, then start countdown
+      const timer = setTimeout(() => {
+        setCountdown(3);
+      }, 2000);
+      return () => clearTimeout(timer);
+    }
+  }, [posterImage, countdown]);
+
   // Auto-start countdown if generating takes too long (fallback)
   useEffect(() => {
-    if (isGenerating && !posterImage) {
+    if (isGenerating && posterImage === undefined) {
       const timeout = setTimeout(() => {
-        if (!posterImage) {
-          setCountdown(3);
-        }
-      }, 10000);
+        setCountdown(3);
+      }, 15000);
       return () => clearTimeout(timeout);
     }
   }, [isGenerating, posterImage]);
